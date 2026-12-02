@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: olmachi-lokator
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATA_DIR
+        value: /data
+      - key: SEED_DEMO
+        value: "false"
+    disk:
+      name: olmachi-data
+      mountPath: /data
+      sizeGB: 1

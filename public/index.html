@@ -1,0 +1,1391 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Olmachi Lokator — Magazinlar xaritasi</title>
+<meta name="theme-color" content="#020617">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Olmachi">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23059669'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle'%3E🍎%3C/text%3E%3C/svg%3E">
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<!-- Tailwind (CDN) -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+  /* ---------- Asosiy tuzilma (Tailwind yuklanmasa ham xarita ko'rinadi) ---------- */
+  html, body { height: 100%; margin: 0; background: #020617; color: #e2e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+  #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  /* Xarita konteyneri: flex orqali qat'iy balandlik oladi, #map unga to'liq yopishadi */
+  #mapWrap { flex: 1 1 auto; min-height: 220px; position: relative; background: #0f172a; }
+  #map, #pickerMap { position: absolute; inset: 0; width: 100%; height: 100%; background: #0f172a; }
+  .hidden { display: none !important; }
+
+  /* ---------- Pastki panel (bottom sheet) ---------- */
+  #sheet { flex: 0 0 auto; height: 38vh; height: 38dvh; transition: height .25s ease;
+    background: #0b1222; border-top: 1px solid #1e293b; border-radius: 20px 20px 0 0;
+    display: flex; flex-direction: column; box-shadow: 0 -10px 30px rgba(0,0,0,.45); z-index: 600; position: relative; }
+  #sheet[data-state="full"] { height: 74vh; height: 74dvh; }
+  #sheet[data-state="min"] { height: 118px; }
+  #list { overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
+
+  /* ---------- Xarita markerlari ---------- */
+  .store-marker { background: none; border: none; }
+  .pin { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); display: flex;
+    flex-direction: column; align-items: center; cursor: pointer; filter: drop-shadow(0 3px 4px rgba(0,0,0,.55)); }
+  .pin-badge { background: #064e3b; color: #ecfdf5; border: 1.5px solid #34d399; font: 700 11px/1 system-ui, sans-serif;
+    padding: 5px 8px; border-radius: 999px; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
+  .pin svg { display: block; }
+  .pin.active .pin-badge { background: #34d399; color: #022c22; border-color: #ecfdf5; transform: scale(1.12); }
+  .pin.active svg path { fill: #fbbf24; }
+  .me-dot { width: 16px; height: 16px; border-radius: 50%; background: #3b82f6; border: 3px solid #fff; box-shadow: 0 0 0 4px rgba(59,130,246,.35); }
+
+  /* ---------- Leaflet kontrollari (dark) ---------- */
+  .leaflet-control-layers, .leaflet-bar a { background: rgba(15,23,42,.94) !important; color: #e2e8f0 !important; border-color: #334155 !important; }
+  .leaflet-control-layers { border: 1px solid #334155 !important; border-radius: 12px !important; box-shadow: 0 4px 14px rgba(0,0,0,.5) !important; }
+  .leaflet-control-layers-expanded { padding: 8px 12px !important; font-size: 13px; }
+  .leaflet-control-layers-toggle { width: 40px !important; height: 40px !important; }
+  .leaflet-control-attribution { background: rgba(2,6,23,.7) !important; color: #94a3b8 !important; font-size: 9px; }
+  .leaflet-control-attribution a { color: #6ee7b7 !important; }
+  .leaflet-bar a:hover { background: #1e293b !important; }
+
+  .base-switch { background: rgba(15,23,42,.95); border: 1px solid #334155; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.5); overflow: hidden; }
+  .base-switch .bs-toggle { width: 44px; height: 44px; font-size: 20px; color: #e2e8f0; display: block; margin-left: auto; }
+  .base-switch .bs-list { display: none; flex-direction: column; border-top: 1px solid #334155; }
+  .base-switch.open .bs-list { display: flex; }
+  .base-switch .bs-list button { padding: 11px 16px; font-size: 14px; font-weight: 600; color: #cbd5e1; text-align: left; white-space: nowrap; }
+  .base-switch .bs-list button.on { background: #065f46; color: #ecfdf5; }
+  /* ---------- Umumiy elementlar ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; font-weight: 700; border-radius: 14px;
+    transition: transform .08s, background .15s; user-select: none; }
+  .btn:active { transform: scale(.97); }
+  .field { width: 100%; background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 11px 13px; color: #f1f5f9; font-size: 15px; outline: none; }
+  .field:focus { border-color: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.2); }
+  .label { display: block; font-size: 12px; font-weight: 700; color: #94a3b8; margin-bottom: 5px; letter-spacing: .02em; text-transform: uppercase; }
+  .card { width: 100%; text-align: left; display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 16px;
+    background: #111a2e; border: 1px solid #1e293b; transition: background .15s, border-color .15s; }
+  .card:active, .card:hover { background: #162238; border-color: #10b981; }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .overlay { position: fixed; inset: 0; z-index: 2000; background: rgba(2,6,23,.78); backdrop-filter: blur(3px);
+    display: flex; align-items: flex-end; justify-content: center; }
+  .overlay > .panel { width: 100%; max-width: 560px; max-height: 96vh; max-height: 96dvh; overflow-y: auto; background: #0b1222;
+    border: 1px solid #1e293b; border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  @media (min-width: 640px) { .overlay { align-items: center; } .overlay > .panel { border-radius: 24px; } }
+  #pickerOverlay, #lightbox { z-index: 2500; }
+  /* Picker tuzilmasi Tailwind'ga bog'liq emas */
+  #pickerOverlay > .pk { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; }
+  #pickerOverlay .pk-map { position: relative; flex: 1 1 auto; min-height: 200px; }
+  #pickerOverlay .pk-bar { flex: 0 0 auto; }
+  #dlgOverlay { z-index: 3000; }
+  #loginGate.hidden { display: none !important; }
+  #toasts { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 4000; display: flex;
+    flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 16px; }
+  .toast { background: #022c22; color: #d1fae5; border: 1px solid #10b981; padding: 10px 16px; border-radius: 14px; font-size: 14px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5); max-width: 420px; animation: tIn .2s ease; }
+  .toast.err { background: #450a0a; color: #fecaca; border-color: #ef4444; }
+  @keyframes tIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .map-fab { position: absolute; right: 10px; z-index: 500; width: 44px; height: 44px; border-radius: 14px; background: rgba(15,23,42,.94);
+    border: 1px solid #334155; color: #e2e8f0; font-size: 20px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+  .map-fab:active { background: #1e293b; }
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+
+<body>
+<div id="app">
+
+  <!-- ===================== SARLAVHA ===================== -->
+  <header style="padding-top: calc(env(safe-area-inset-top) + 8px)" class="shrink-0 px-3 pb-2 bg-slate-900 border-b border-slate-800">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-xl shadow-lg shadow-emerald-900/50">🍎</div>
+      <div class="flex-1 min-w-0">
+        <h1 class="text-[17px] font-extrabold leading-tight text-white truncate">Olmachi Lokator</h1>
+        <p id="countText" class="text-xs text-slate-400">0 ta magazin</p>
+      </div>
+      <button id="adminToggle" class="btn px-3 h-10 text-sm bg-slate-800 border border-slate-700 text-slate-300" aria-pressed="false">
+        <span>🔒</span><span id="adminToggleText">Haydovchi</span>
+      </button>
+      <button id="logoutBtn" class="btn px-3 h-10 text-sm bg-slate-800 border border-slate-700 text-slate-300 hidden" aria-label="Chiqish">
+        <span>🚪</span><span id="drvName" class="max-w-[90px] truncate"></span>
+      </button>
+    </div>
+    <!-- Admin paneli (faqat admin rejimida ko'rinadi) -->
+    <div id="adminBar" class="hidden mt-2 grid grid-cols-2 gap-2">
+      <button id="btnNew" class="btn h-11 bg-emerald-500 text-emerald-950 text-sm">＋ Yangi magazin</button>
+      <button id="btnDrivers" class="btn h-11 bg-sky-600 text-white text-sm">👥 Haydovchilar</button>
+      <button id="btnBackup" class="btn h-11 col-span-2 bg-slate-800 border border-slate-700 text-slate-200 text-sm">💾 Zaxira</button>
+      
+    </div>
+  </header>
+
+  <!-- ===================== XARITA ===================== -->
+  <div id="mapWrap">
+    <div id="map"></div>
+    <button id="btnLocate" class="map-fab" style="bottom: 66px" title="Mening joyim" aria-label="Mening joyim">📍</button>
+    <button id="btnFit" class="map-fab" style="bottom: 14px" title="Barcha magazinlarni ko'rsatish" aria-label="Hammasini ko'rsatish">⛶</button>
+  </div>
+
+  <!-- ===================== PASTKI PANEL ===================== -->
+  <section id="sheet" data-state="compact" aria-label="Magazinlar ro'yxati">
+    <button id="sheetHandle" class="w-full pt-2 pb-1 flex justify-center" aria-label="Panelni kattalashtirish / kichraytirish">
+      <span class="block w-12 h-1.5 rounded-full bg-slate-600"></span>
+    </button>
+    <div class="px-3 pb-2 relative">
+      <span class="absolute left-6 top-1/2 -translate-y-[60%] text-slate-500 pointer-events-none">🔍</span>
+      <input id="search" type="search" placeholder="Magazin nomi yoki mo'ljal bo'yicha qidirish…" autocomplete="off"
+             class="field" style="padding-left: 40px">
+    </div>
+    <div id="list" class="flex-1 min-h-0 px-3 space-y-2"></div>
+  </section>
+</div>
+
+<!-- ===================== HAYDOVCHI KARTOCHKASI (modal) ===================== -->
+<div id="storeOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+  <div class="panel" id="storePanel"></div>
+</div>
+
+<!-- ===================== QO'SHISH / TAHRIRLASH FORMASI ===================== -->
+<div id="formOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+  <form class="panel" id="storeForm" autocomplete="off" novalidate>
+    <div class="sticky top-0 z-10 bg-slate-900 px-4 py-3 flex items-center justify-between border-b border-slate-800">
+      <h2 id="formTitle" class="font-extrabold text-white text-lg">Yangi magazin</h2>
+      <button type="button" data-close="form" class="w-9 h-9 rounded-full bg-slate-800 text-slate-300 text-lg" aria-label="Yopish">✕</button>
+    </div>
+
+    <div class="p-4 space-y-4">
+      <div>
+        <label class="label" for="fName">Magazin nomi *</label>
+        <input id="fName" class="field" placeholder="Masalan: Olmachi 1" maxlength="60">
+      </div>
+      <div>
+        <label class="label" for="fLandmark">Mo'ljal / Orientir</label>
+        <textarea id="fLandmark" rows="3" class="field" placeholder="Masalan: 5-qavatli sariq domning tagida, dorixona yonida"></textarea>
+      </div>
+      <div>
+        <label class="label" for="fPhone">Telefon (ixtiyoriy)</label>
+        <input id="fPhone" type="tel" inputmode="tel" class="field" placeholder="+998 90 123 45 67">
+      </div>
+
+      <!-- Rasm -->
+      <div>
+        <span class="label">Magazin rasmi (peshlavha / eshik)</span>
+        <div class="rounded-2xl overflow-hidden border border-slate-700 bg-slate-900 aspect-[4/3] flex items-center justify-center relative">
+          <img id="fImgPreview" class="hidden w-full h-full object-cover" alt="Rasm ko'rinishi">
+          <span id="fImgEmpty" class="text-slate-500 text-sm">Rasm tanlanmagan</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 mt-2">
+          <button type="button" id="btnCamera" class="btn h-11 bg-slate-800 border border-slate-700 text-sm">📷 Kamera</button>
+          <button type="button" id="btnGallery" class="btn h-11 bg-slate-800 border border-slate-700 text-sm">🖼 Galereya</button>
+          <button type="button" id="btnImgClear" class="btn h-11 bg-slate-800 border border-slate-700 text-sm text-rose-300">🗑 Olib tashlash</button>
+        </div>
+        <input id="fileCamera" type="file" accept="image/*" capture="environment" class="hidden">
+        <input id="fileGallery" type="file" accept="image/*" class="hidden">
+        <p id="imgInfo" class="text-xs text-slate-500 mt-1"></p>
+      </div>
+
+      <!-- Koordinata -->
+      <div class="rounded-2xl border border-slate-700 p-3 space-y-3 bg-slate-900/60">
+        <span class="label !mb-0">Joylashuv (koordinata) *</span>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnGps" class="btn h-12 bg-emerald-600 text-white text-sm">🎯 Turgan joyim (GPS)</button>
+          <button type="button" id="btnPick" class="btn h-12 bg-sky-600 text-white text-sm">🗺 Xaritadan belgilash</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="label" for="fLat">Lat (kenglik)</label>
+            <input id="fLat" class="field font-mono" inputmode="decimal" placeholder="40.491500"></div>
+          <div><label class="label" for="fLon">Lon (uzunlik)</label>
+            <input id="fLon" class="field font-mono" inputmode="decimal" placeholder="68.781100"></div>
+        </div>
+        <div>
+          <label class="label" for="fLink">Yoki Yandex / Google Maps havolasini qo'ying</label>
+          <div class="flex gap-2">
+            <input id="fLink" class="field" placeholder="https://yandex.uz/maps/… yoki 40.4915, 68.7811">
+            <button type="button" id="btnParse" class="btn px-4 bg-slate-800 border border-slate-700 text-sm">Olish</button>
+          </div>
+          <p id="coordInfo" class="text-xs text-slate-500 mt-1">Havola yoki "lat, lon" ko'rinishidagi matndan koordinata avtomatik ajratiladi.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="sticky bottom-0 bg-slate-900 border-t border-slate-800 p-3 grid grid-cols-3 gap-2">
+      <button type="button" data-close="form" class="btn h-12 bg-slate-800 text-slate-200 text-sm border border-slate-700">Bekor</button>
+      <button type="submit" class="btn h-12 col-span-2 bg-emerald-500 text-emerald-950 text-base">💾 Saqlash</button>
+    </div>
+  </form>
+</div>
+
+<!-- ===================== XARITADAN BELGILASH (picker) ===================== -->
+<div id="pickerOverlay" class="overlay hidden" style="align-items: stretch; padding: 0; background: #020617">
+  <div class="pk relative w-full h-full flex flex-col">
+    <div class="pk-bar shrink-0 bg-slate-900 border-b border-slate-800 px-3 py-3 flex items-center gap-3" style="padding-top: calc(env(safe-area-inset-top) + 10px)">
+      <button type="button" data-close="picker" class="w-10 h-10 rounded-full bg-slate-800 text-lg" aria-label="Orqaga">←</button>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-bold text-white">Xaritaga bosing yoki pinni suring</div>
+        <div id="pickerCoords" class="text-xs text-emerald-300 font-mono truncate">—</div>
+      </div>
+    </div>
+    <div class="pk-map relative flex-1 min-h-[200px]">
+      <div id="pickerMap"></div>
+      <button id="pickerGps" class="map-fab" style="bottom: 14px" aria-label="GPS">🎯</button>
+      <button id="pickerSat" class="map-fab" style="bottom: 66px; font-size: 16px" aria-label="Sun'iy yo'ldosh">🛰</button>
+    </div>
+    <div class="pk-bar shrink-0 bg-slate-900 border-t border-slate-800 p-3" style="padding-bottom: calc(env(safe-area-inset-bottom) + 12px)">
+      <button type="button" id="pickerOk" class="btn w-full h-12 bg-emerald-500 text-emerald-950 text-base">✔ Shu joyni tasdiqlash</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== HAYDOVCHILAR RO'YXATI (admin) ===================== -->
+<div id="drvOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+  <div class="panel">
+    <div class="sticky top-0 z-10 bg-slate-900 px-4 py-3 flex items-center justify-between border-b border-slate-800">
+      <h2 class="font-extrabold text-white text-lg">👥 Haydovchilar</h2>
+      <button type="button" data-close="drv" class="w-9 h-9 rounded-full bg-slate-800 text-slate-300 text-lg" aria-label="Yopish">✕</button>
+    </div>
+    <div class="p-4 space-y-2">
+      <button id="drvNew" class="btn w-full h-12 bg-emerald-500 text-emerald-950 text-sm">＋ Yangi haydovchi</button>
+      <div id="drvList" class="space-y-2 pt-1"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== HAYDOVCHI FORMASI (admin) ===================== -->
+<div id="drvFormOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+  <form class="panel" id="drvForm" autocomplete="off" novalidate>
+    <div class="sticky top-0 z-10 bg-slate-900 px-4 py-3 flex items-center justify-between border-b border-slate-800">
+      <h2 id="drvFormTitle" class="font-extrabold text-white text-lg">Yangi haydovchi</h2>
+      <button type="button" data-close="drvForm" class="w-9 h-9 rounded-full bg-slate-800 text-slate-300 text-lg" aria-label="Yopish">✕</button>
+    </div>
+    <div class="p-4 space-y-4">
+      <div><label class="label" for="dName">Ism *</label><input id="dName" class="field" maxlength="60" placeholder="Masalan: Akmal aka"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="label" for="dPhone">Telefon</label><input id="dPhone" type="tel" class="field" placeholder="+998 90 …"></div>
+        <div><label class="label" for="dCar">Mashina raqami</label><input id="dCar" class="field" placeholder="30 A 123 BC"></div>
+      </div>
+      <div>
+        <label class="label" for="dCode">Kirish kodi * (kamida 6 belgi)</label>
+        <div class="flex gap-2">
+          <input id="dCode" class="field font-mono tracking-widest uppercase" maxlength="16" autocapitalize="characters">
+          <button type="button" id="dGen" class="btn px-4 bg-slate-800 border border-slate-700 text-sm" aria-label="Kod yaratish">🎲</button>
+        </div>
+      </div>
+      <label class="flex items-center gap-3 text-sm text-slate-200"><input id="dActive" type="checkbox" class="w-5 h-5 accent-emerald-500" checked> Akkaunt faol (o'chirilsa, haydovchi kira olmaydi)</label>
+      <div class="rounded-2xl border border-slate-700 p-3 bg-slate-900/60 space-y-2">
+        <span class="label !mb-1">Qaysi magazinlarni ko'radi</span>
+        <label class="flex items-center gap-2 text-sm"><input type="radio" name="dAccess" value="all" class="accent-emerald-500" checked> Barcha magazinlar</label>
+        <label class="flex items-center gap-2 text-sm"><input type="radio" name="dAccess" value="sel" class="accent-emerald-500"> Faqat tanlanganlar</label>
+        <div id="dStores" class="hidden space-y-1 pt-1 max-h-48 overflow-y-auto"></div>
+      </div>
+    </div>
+    <div class="sticky bottom-0 bg-slate-900 border-t border-slate-800 p-3 grid grid-cols-2 gap-2">
+      <button type="button" id="dShare" class="btn h-12 bg-slate-800 border border-slate-700 text-sm">📤 Kodni yuborish</button>
+      <button type="submit" class="btn h-12 bg-emerald-500 text-emerald-950 text-base">💾 Saqlash</button>
+      <button type="button" id="dDelete" class="btn h-11 col-span-2 bg-rose-950 border border-rose-800 text-rose-200 text-sm hidden">🗑 Haydovchini o'chirish</button>
+    </div>
+  </form>
+</div>
+
+<!-- ===================== KIRISH OYNASI (baza ulangan bo'lsa) ===================== -->
+<div id="loginGate" class="hidden" style="position:fixed; inset:0; z-index:5000; background:#020617; display:flex; align-items:center; justify-content:center; padding:20px">
+  <div style="width:100%; max-width:380px">
+    <div class="text-center mb-6">
+      <div class="mx-auto w-16 h-16 rounded-2xl bg-emerald-600 flex items-center justify-center text-3xl shadow-lg shadow-emerald-900/50">🍎</div>
+      <h1 class="text-2xl font-extrabold text-white mt-3">Olmachi Lokator</h1>
+      <p id="gateSub" class="text-sm text-slate-400 mt-1">Admin bergan kirish kodini kiriting</p>
+    </div>
+    <form id="gateForm" class="space-y-3" autocomplete="off">
+      <input id="gateInput" class="field text-center text-xl font-mono tracking-widest uppercase" placeholder="KOD" maxlength="16" autocapitalize="characters" autocomplete="off">
+      <button type="submit" id="gateBtn" class="btn w-full h-13 py-3.5 bg-emerald-500 text-emerald-950 text-base">Kirish</button>
+    </form>
+    <button id="gateSwitch" type="button" class="block mx-auto mt-5 text-xs text-slate-500 underline">Admin sifatida kirish</button>
+  </div>
+</div>
+
+<!-- Rasm kattalashtirish -->
+<div id="lightbox" class="overlay hidden" style="align-items:center; background: rgba(0,0,0,.95)">
+  <img id="lightboxImg" alt="Magazin rasmi" style="max-width:100%; max-height:100%; object-fit:contain">
+  <button class="absolute top-4 right-4 w-11 h-11 rounded-full bg-slate-800/90 text-lg" style="margin-top: env(safe-area-inset-top)" data-close="lightbox" aria-label="Yopish">✕</button>
+</div>
+
+<!-- Umumiy dialog (tasdiqlash / zaxira) -->
+<div id="dlgOverlay" class="overlay hidden" style="align-items:center; padding:16px">
+  <div class="panel !rounded-3xl p-5" style="max-width: 420px">
+    <h3 id="dlgTitle" class="text-lg font-extrabold text-white"></h3>
+    <div id="dlgText" class="text-sm text-slate-300 mt-2 leading-relaxed"></div>
+    <div id="dlgBtns" class="mt-4 flex flex-col gap-2"></div>
+  </div>
+</div>
+
+<input id="fileImport" type="file" accept="application/json,.json" class="hidden">
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   OLMACHI LOKATOR — bitta faylli mobile-first ilova
+   Bo'limlar:
+   1. Sozlamalar va yordamchi funksiyalar
+   2. Namuna ma'lumotlar va localStorage
+   3. Xarita (Leaflet + Esri / CARTO)
+   4. Ro'yxat va markerlar
+   5. Overlay (modal) boshqaruvi + "Orqaga" tugmasi
+   6. Haydovchi kartochkasi (navigator, share)
+   7. Admin: forma, GPS, xaritadan belgilash, havola parse, rasm siqish
+   8. Zaxira nusxa (Export / Import)
+   9. PWA va ishga tushirish
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   1. SOZLAMALAR VA YORDAMCHILAR
+   --------------------------------------------------------------------- */
+const STORAGE_KEY = "olmachi_lokator_v2";
+const PREF_KEY    = "olmachi_lokator_prefs_v2";
+const DEFAULT_CENTER = [40.4915, 68.7811]; // Guliston shahri
+const DEFAULT_ZOOM = 13;
+const IMG_MAX_WIDTH = 800;
+const IMG_QUALITY = 0.7;
+
+const $ = (s, r = document) => r.querySelector(s);
+
+/** HTML maxsus belgilarini xavfsiz qilish (import qilingan JSON uchun ham muhim) */
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+const fmt = (n) => Number(n).toFixed(6);
+const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/** Ikki nuqta orasidagi masofa (km), Haversine */
+function distKm(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtDist = (km) => (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(1) + " km");
+
+/** Qisqa xabar (toast) */
+function toast(msg, isErr = false) {
+  const el = document.createElement("div");
+  el.className = "toast" + (isErr ? " err" : "");
+  el.textContent = msg;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), isErr ? 4500 : 2600);
+}
+
+/** Navigator havolalari */
+const links = {
+  yandexApp: (s) => `yandexnavi://build_route_on_map?lat_to=${s.lat}&lon_to=${s.lon}`,
+  yandexWeb: (s) => `https://yandex.uz/maps/?rtext=~${s.lat},${s.lon}&rtt=auto`,
+  google:    (s) => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}`,
+};
+
+/* ---------------------------------------------------------------------
+   2. MA'LUMOTLAR KESHI (localStorage) — haqiqat manbai server
+   --------------------------------------------------------------------- */
+let stores = [];
+
+function loadStores() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw !== null) {                       // kalit bor — (bo'sh bo'lsa ham) foydalanuvchi ma'lumoti
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) { stores = arr.map(sanitizeStore).filter(Boolean); return; }
+    }
+  } catch (e) { console.warn("Xotirani o'qishda xato:", e); }
+  stores = [];                                // kesh bo'sh — ro'yxat serverdan keladi
+  saveStores();
+}
+
+/** @returns {boolean} saqlash muvaffaqiyatli bo'ldimi */
+function saveStores() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(stores)); return true; }
+  catch (e) {
+    console.error(e);
+    toast("Xotira to'lgan! Ba'zi rasmlarni o'chiring yoki zaxira oling.", true);
+    return false;
+  }
+}
+
+/** Har bir yozuvni tekshirish va tozalash (import / eski ma'lumotlar uchun) */
+function sanitizeStore(s) {
+  if (!s || typeof s !== "object") return null;
+  const lat = parseFloat(s.lat), lon = parseFloat(s.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const image = typeof s.image === "string" && /^data:image\//i.test(s.image) ? s.image : "";
+  return {
+    id: typeof s.id === "string" && s.id ? s.id : uid(),
+    name: String(s.name || "Nomsiz magazin").slice(0, 80),
+    landmark: String(s.landmark || "").slice(0, 500),
+    phone: String(s.phone || "").slice(0, 30),
+    lat, lon, image,
+  };
+}
+
+const getStore = (id) => stores.find((s) => s.id === id);
+
+/* Sozlamalar (xarita qatlami, admin rejimi) — faqat qulaylik uchun */
+const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
+function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch {} }
+
+/* ---------------------------------------------------------------------
+   2b. API MIJOZI (backend: /api/*)
+   - Haqiqat manbai — server (SQLite). localStorage faqat tezkor kesh / internetsiz ko'rish uchun.
+   - Token (JWT) localStorage'da; har so'rovda "Authorization: Bearer …" yuboriladi.
+   --------------------------------------------------------------------- */
+const AUTH_KEY = "olmachi_lokator_auth_v2";
+const auth = Object.assign({ token: "", role: "", driver: null }, (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)) || {}; } catch { return {}; } })());
+function saveAuth() { try { localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); } catch {} }
+function clearAuth() { auth.token = ""; auth.role = ""; auth.driver = null; saveAuth(); }
+
+let syncState = "busy";   // busy | ok | err
+function setSync(st) { syncState = st; updateCount(); }
+function updateCount() {
+  const tag = { busy: "⏳ yangilanmoqda…", ok: "☁️ server bilan ulangan", err: "⚠️ server bilan aloqa yo'q" }[syncState];
+  $("#countText").textContent = `${stores.length} ta magazin · ${tag}`;
+}
+
+/** Serverga so'rov. Xato bo'lsa Error (status bilan) tashlaydi; 401 bo'lsa sessiya tugatiladi. */
+async function api(path, { method = "GET", body } = {}) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (auth.token) headers.Authorization = "Bearer " + auth.token;
+  const r = await fetch("/api" + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  let data = null; try { data = await r.json(); } catch {}
+  if (!r.ok) {
+    const e = new Error((data && data.error) || "Server xatosi " + r.status);
+    e.status = r.status;
+    if (r.status === 401 && auth.token) sessionExpired(e.message);
+    throw e;
+  }
+  return data;
+}
+function sessionExpired(msg) {
+  clearAuth(); stores = []; saveStores(); refresh();
+  showGate(false); setRole(null);
+  toast(msg, true);
+}
+
+/** Serverdan magazinlarni olish (rolga qarab server o'zi filtrlaydi) */
+async function dbPull(verbose = false) {
+  setSync("busy");
+  try {
+    const rows = await api("/stores");
+    stores = rows.map(sanitizeStore).filter(Boolean);
+    saveStores(); refresh(); setSync("ok");
+    if (verbose) toast(`${stores.length} ta magazin yangilandi ✔`);
+    return true;
+  } catch (e) { if (e.status !== 401) { setSync("err"); toast("Serverdan olib bo'lmadi: " + e.message, true); } return false; }
+}
+/** Magazinni saqlash (yangi yoki mavjud — server id bo'yicha upsert qiladi) */
+async function dbSaveStore(s) {
+  try { await api("/stores", { method: "POST", body: s }); return true; }
+  catch (e) { if (e.status !== 401) toast("Saqlanmadi: " + e.message, true); return false; }
+}
+async function dbRemove(id) {
+  try { await api("/stores/" + encodeURIComponent(id), { method: "DELETE" }); return true; }
+  catch (e) { if (e.status !== 401) toast("O'chirilmadi: " + e.message, true); return false; }
+}
+
+/* ---------------------------------------------------------------------
+   3. XARITA (Leaflet + Esri / CARTO) — OpenStreetMap ishlatilmaydi
+   --------------------------------------------------------------------- */
+const ESRI_ATTR = "Tiles © Esri";
+const CARTO_ATTR = "© CARTO © OpenStreetMap contributors";
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+// Mapbox PUBLIC token (pk.…) — brauzer kodida bo'lishi mumkin. Mapbox akkauntida token uchun URL cheklovi (URL restrictions) qo'yish tavsiya etiladi.
+let MAPBOX_TOKEN = "";    // serverdan (/api/config) olinadi — .env faylida sozlanadi
+// MapTiler kaliti (bepul akkaunt). Kalitga MapTiler'da "Allowed HTTP origins" cheklovi qo'yish tavsiya etiladi.
+let MAPTILER_KEY = "";
+const SAT_NAME = "Sun'iy yo'ldosh";                 // asosiy: MapTiler
+const MAPBOX_NAME = "Mapbox Sun'iy yo'ldosh";
+const ESRI_SAT_NAME = "Esri Sun'iy yo'ldosh";
+// Zanjir: birinchisi ishlamasa, keyingisiga avtomatik o'tadi
+const SAT_CHAIN = [
+  { name: SAT_NAME,    label: "MapTiler", probe: () => MAPTILER_KEY && `https://api.maptiler.com/tiles/satellite-v2/4/9/6.jpg?key=${MAPTILER_KEY}` },
+  { name: MAPBOX_NAME, label: "Mapbox",   probe: () => MAPBOX_TOKEN && `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/4/9/6?access_token=${MAPBOX_TOKEN}` },
+  { name: ESRI_SAT_NAME, label: "Esri" },
+];
+function makeBaseLayers() {
+  // Sun'iy yo'ldosh: Esri O'zbekistonda ~17-zoomdan yuqorida "Map data not yet available" kulrang plitka beradi.
+  // Shuning uchun maxNativeZoom: 17 — yaqinlashtirganda 17-zoom rasmi kattalashtirib ko'rsatiladi (bo'sh plitka chiqmaydi).
+  const imagery = L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 17, attribution: ESRI_ATTR });
+  const labels  = L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 17, opacity: .9 });
+  // Mapbox: Satellite + ko'cha/joy nomlari. Yuqori zoomgacha (19-20) haqiqiy rasm beradi.
+  const mapbox = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{z}/{x}/{y}@2x?access_token=${MAPBOX_TOKEN}`,
+    { maxZoom: 21, maxNativeZoom: 19, attribution: "© Mapbox © OpenStreetMap © Maxar" });
+  const maptiler = L.tileLayer(`https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=${MAPTILER_KEY}`,
+    { maxZoom: 21, maxNativeZoom: 20, attribution: "© MapTiler © OpenStreetMap contributors" });
+  return {
+    "Esri Ko'cha":          L.tileLayer(`${ESRI}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 19, attribution: ESRI_ATTR }),
+    [SAT_NAME]:             maptiler,
+    [MAPBOX_NAME]:          mapbox,
+    [ESRI_SAT_NAME]:        L.layerGroup([imagery, labels]),     // rasm + joy nomlari
+    "CARTO Dark":           L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 20, subdomains: "abcd", attribution: CARTO_ATTR }),
+    "CARTO Light":          L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { maxZoom: 20, subdomains: "abcd", attribution: CARTO_ATTR }),
+  };
+}
+
+/** Sun'iy yo'ldosh qatlami ishlamasa — sababini ko'rsatib, zanjirdagi keyingisiga o'tish */
+function fallbackSat(sw, from, why) {
+  const i = SAT_CHAIN.findIndex((c) => c.name === from), next = SAT_CHAIN[i + 1];
+  if (!next || !sw) return;
+  toast(`${SAT_CHAIN[i].label}: ${why} — ${next.label} ga o'tildi`, true);
+  sw.set(next.name);                                    // set() o'zi keyingisini ham tekshiradi
+}
+async function checkSat(sw, name) {
+  const c = SAT_CHAIN.find((x) => x.name === name);
+  if (!c || !c.probe) return;
+  const url = c.probe();
+  if (!url) return fallbackSat(sw, name, "kalit sozlanmagan");
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (r.ok) return;
+    fallbackSat(sw, name, r.status === 401 || r.status === 403 ? `ruxsat yo'q (${r.status}) — kalit/URL cheklovini tekshiring` : r.status === 429 ? "limit tugagan (429)" : "xato " + r.status);
+  } catch (e) { fallbackSat(sw, name, "serverga ulanib bo'lmadi (tarmoq yoki bloklangan)"); }
+}
+function watchSatellite(layer, name, sw) {
+  let ok = 0, bad = 0;
+  layer.on("tileload", () => { ok++; });
+  layer.on("tileerror", () => { bad++; if (!ok && bad === 4) fallbackSat(sw, name, "plitkalar yuklanmadi"); });
+}
+
+/** Qatlam almashtirgich (L.control.layers o'rniga: telefonda ishonchli, har doim ko'rinadigan tugmalar) */
+function addBaseSwitcher(m, bases, initial, onChange) {
+  let current = null;
+  const set = (name) => {
+    if (current) m.removeLayer(bases[current]);
+    current = name; bases[name].addTo(m);
+    box.querySelectorAll("button[data-n]").forEach((b) => b.classList.toggle("on", b.dataset.n === name));
+    if (onChange) onChange(name);
+  };
+  const Ctl = L.Control.extend({
+    options: { position: "topright" },
+    onAdd() {
+      const d = L.DomUtil.create("div", "base-switch");
+      d.innerHTML = '<button type="button" class="bs-toggle" aria-label="Xarita qatlami">🗺</button><div class="bs-list">' +
+        Object.keys(bases).map((n) => `<button type="button" data-n="${esc(n)}">${esc(n)}</button>`).join("") + "</div>";
+      L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+      d.addEventListener("click", (e) => {
+        const b = e.target.closest("button"); if (!b) return;
+        if (b.dataset.n) { set(b.dataset.n); d.classList.remove("open"); } else d.classList.toggle("open");
+      });
+      return d;
+    },
+  });
+  const ctl = new Ctl().addTo(m); const box = ctl.getContainer();
+  set(initial);
+  return { set };
+}
+
+let map, markersLayer, meLayer;
+const markerById = new Map();
+let userPos = null;      // [lat, lon] — foydalanuvchining joriy joyi (bo'lsa)
+let activeId = null;
+
+function initMap() {
+  map = L.map("map", { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, zoomControl: true, tap: true });
+  const bases = makeBaseLayers();
+  const saved = prefs.baseLayer && bases[prefs.baseLayer] ? prefs.baseLayer : "Esri Ko'cha";
+  let sw = null;   // addBaseSwitcher ichida birinchi set() chaqirilganda hali tayyor emas
+  sw = addBaseSwitcher(map, bases, saved, (name) => {
+    prefs.baseLayer = name; savePrefs();
+    if (sw) checkSat(sw, name);
+  });
+  SAT_CHAIN.forEach((c) => watchSatellite(bases[c.name], c.name, sw));
+  checkSat(sw, saved);   // saqlangan qatlam sun'iy yo'ldosh bo'lsa — uni ham tekshiramiz
+
+  markersLayer = L.layerGroup().addTo(map);
+  meLayer = L.layerGroup().addTo(map);
+
+  // Xarita har qanday ekranda to'liq ko'rinishi uchun o'lchamni kuzatamiz
+  const refit = () => map.invalidateSize({ pan: false });
+  new ResizeObserver(refit).observe($("#mapWrap"));
+  window.addEventListener("resize", refit);
+  window.addEventListener("orientationchange", () => setTimeout(refit, 300));
+  window.addEventListener("load", () => setTimeout(refit, 100));
+  setTimeout(refit, 0); setTimeout(refit, 400);
+}
+
+/* ---------------------------------------------------------------------
+   4. RO'YXAT VA MARKERLAR
+   --------------------------------------------------------------------- */
+let query = "";
+
+function visibleStores() {
+  const q = query.trim().toLowerCase();
+  let arr = stores.filter((s) => !q || s.name.toLowerCase().includes(q) || s.landmark.toLowerCase().includes(q));
+  if (userPos) arr = arr.map((s) => ({ s, d: distKm(userPos, [s.lat, s.lon]) })).sort((a, b) => a.d - b.d).map((x) => x.s);
+  return arr;
+}
+
+function pinIcon(name, active) {
+  const html = `<div class="pin${active ? " active" : ""}">
+      <div class="pin-badge">${esc(name)}</div>
+      <svg width="34" height="42" viewBox="0 0 34 42"><path d="M17 1C8.7 1 2 7.5 2 15.6 2 26.5 17 41 17 41s15-14.5 15-25.4C32 7.5 25.3 1 17 1z" fill="#10b981" stroke="#ecfdf5" stroke-width="2"/><circle cx="17" cy="15.5" r="6" fill="#ecfdf5"/><text x="17" y="19.5" font-size="11" text-anchor="middle">🍎</text></svg>
+    </div>`;
+  return L.divIcon({ className: "store-marker", html, iconSize: [0, 0], iconAnchor: [0, 0] });
+}
+
+function renderMarkers() {
+  markersLayer.clearLayers(); markerById.clear();
+  visibleStores().forEach((s) => {
+    const m = L.marker([s.lat, s.lon], { icon: pinIcon(s.name, s.id === activeId), title: s.name, keyboard: true })
+      .on("click", () => openStore(s.id));
+    m.addTo(markersLayer); markerById.set(s.id, m);
+  });
+}
+
+function renderList() {
+  const arr = visibleStores();
+  const box = $("#list");
+  if (!arr.length) {
+    box.innerHTML = `<div class="text-center text-slate-500 py-8 text-sm">${stores.length ? "Hech narsa topilmadi" : "Hozircha magazin yo'q. Admin rejimida «＋ Yangi magazin» ni bosing."}</div>`;
+    return;
+  }
+  box.innerHTML = arr.map((s) => {
+    const d = userPos ? `<span class="text-[11px] font-bold text-emerald-300 bg-emerald-950 border border-emerald-800 rounded-full px-2 py-0.5">${fmtDist(distKm(userPos, [s.lat, s.lon]))}</span>` : "";
+    const img = s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy" class="w-16 h-16 rounded-xl object-cover shrink-0 bg-slate-800">`
+                        : `<div class="w-16 h-16 rounded-xl bg-slate-800 flex items-center justify-center text-2xl shrink-0">🏪</div>`;
+    return `<button class="card" data-id="${esc(s.id)}">
+      ${img}
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2"><span class="font-extrabold text-white truncate">${esc(s.name)}</span>${d}</div>
+        <div class="text-xs text-slate-400 clamp2 mt-0.5">${esc(s.landmark) || "Mo'ljal kiritilmagan"}</div>
+      </div>
+      <span class="text-emerald-400 text-xl">›</span></button>`;
+  }).join("");
+}
+
+function refresh() {
+  renderMarkers(); renderList();
+  updateCount();
+}
+
+function fitAll() {
+  const arr = visibleStores();
+  if (!arr.length) return;
+  if (arr.length === 1) { map.flyTo([arr[0].lat, arr[0].lon], 16, { duration: .6 }); return; }
+  map.flyToBounds(L.latLngBounds(arr.map((s) => [s.lat, s.lon])), { padding: [60, 60], maxZoom: 16, duration: .6 });
+}
+
+function setActive(id) {
+  activeId = id;
+  markerById.forEach((m, sid) => m.setIcon(pinIcon(getStore(sid)?.name || "", sid === id)));
+}
+
+/* Pastki panel holatlari: compact → full → min → compact */
+$("#sheetHandle").addEventListener("click", () => {
+  const sh = $("#sheet"), order = ["compact", "full", "min"];
+  sh.dataset.state = order[(order.indexOf(sh.dataset.state) + 1) % order.length];
+});
+$("#sheet").addEventListener("transitionend", () => map && map.invalidateSize());
+$("#search").addEventListener("input", (e) => {
+  query = e.target.value;
+  renderMarkers(); renderList();
+  if (query.trim()) fitAll();
+});
+$("#list").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-id]");
+  if (c) openStore(c.dataset.id);
+});
+$("#btnFit").addEventListener("click", fitAll);
+
+/** Foydalanuvchining joyini aniqlash (xaritada ko'k nuqta + ro'yxatda masofa) */
+function locateMe(btn) {
+  if (!navigator.geolocation) return toast("Qurilma GPS ni qo'llab-quvvatlamaydi", true);
+  btn.innerHTML = '<span class="spin">⏳</span>';
+  navigator.geolocation.getCurrentPosition((p) => {
+    btn.textContent = "📍";
+    userPos = [p.coords.latitude, p.coords.longitude];
+    meLayer.clearLayers();
+    L.circle(userPos, { radius: p.coords.accuracy, color: "#3b82f6", weight: 1, fillOpacity: .1 }).addTo(meLayer);
+    L.marker(userPos, { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false }).addTo(meLayer);
+    map.flyTo(userPos, Math.max(map.getZoom(), 14), { duration: .6 });
+    refresh();
+  }, (err) => { btn.textContent = "📍"; toast(gpsError(err), true); },
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+}
+$("#btnLocate").addEventListener("click", (e) => locateMe(e.currentTarget));
+
+function gpsError(err) {
+  if (err.code === 1) return "GPS ruxsat berilmagan. Brauzer sozlamalarida ruxsat bering.";
+  if (err.code === 2) return "Joylashuvni aniqlab bo'lmadi. Ochiq joyda qayta urining.";
+  if (err.code === 3) return "GPS javob bermadi (vaqt tugadi). Qayta urining.";
+  return "GPS xatosi";
+}
+
+/* ---------------------------------------------------------------------
+   5. OVERLAY BOSHQARUVI (+ telefonning "Orqaga" tugmasi modal'ni yopadi)
+   --------------------------------------------------------------------- */
+const overlayStack = [];
+let pendingBack = null;
+
+function showOverlay(el, onHide) {
+  if (overlayStack.includes(el)) return;
+  el._onHide = onHide || null;
+  el.classList.remove("hidden");
+  overlayStack.push(el);
+  history.pushState({ ov: overlayStack.length }, "");
+}
+
+/** @returns {Promise} overlay butunlay yopilgach hal bo'ladi (ketma-ket ochishda poyga bo'lmasligi uchun) */
+function hideOverlay(el, fromPop = false) {
+  const i = overlayStack.lastIndexOf(el);
+  if (i < 0) return Promise.resolve();
+  overlayStack.splice(i, 1);
+  el.classList.add("hidden");
+  if (el._onHide) { const cb = el._onHide; el._onHide = null; cb(); }
+  if (fromPop) return Promise.resolve();
+  return new Promise((res) => {
+    pendingBack = res; history.back();
+    setTimeout(() => { if (pendingBack === res) { pendingBack = null; res(); } }, 400);
+  });
+}
+
+window.addEventListener("popstate", () => {
+  if (pendingBack) { const r = pendingBack; pendingBack = null; r(); return; }
+  const top = overlayStack[overlayStack.length - 1];
+  if (top) hideOverlay(top, true);
+});
+
+// Fon yoki ✕ bosilganda yopish
+document.addEventListener("click", (e) => {
+  const closer = e.target.closest("[data-close]");
+  if (closer) {
+    const map_ = { store: "#storeOverlay", form: "#formOverlay", picker: "#pickerOverlay", lightbox: "#lightbox", drv: "#drvOverlay", drvForm: "#drvFormOverlay" };
+    hideOverlay($(map_[closer.dataset.close]));
+    return;
+  }
+  if (e.target.classList.contains("overlay") && ["storeOverlay", "formOverlay", "lightbox", "drvOverlay", "drvFormOverlay"].includes(e.target.id)) hideOverlay(e.target);
+});
+
+/** Moslashuvchan dialog. buttons: [{label, value, cls}] → tanlangan value yoki null */
+function dialog(title, html, buttons) {
+  return new Promise((resolve) => {
+    $("#dlgTitle").textContent = title;
+    $("#dlgText").innerHTML = html;
+    const box = $("#dlgBtns");
+    box.innerHTML = "";
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; resolve(v); };
+    buttons.forEach((b) => {
+      const el = document.createElement("button");
+      el.className = "btn h-12 text-sm " + (b.cls || "bg-slate-800 border border-slate-700 text-slate-200");
+      el.textContent = b.label;
+      el.onclick = async () => { if (b.sync) b.sync();   // fayl tanlash kabi amallar foydalanuvchi bosishi ichida bajarilishi shart
+      finish(b.value); await hideOverlay($("#dlgOverlay")); };   // avval qiymat, so'ng yopish (onHide null qaytarmasin)
+      box.appendChild(el);
+    });
+    showOverlay($("#dlgOverlay"), () => finish(null));
+  });
+}
+
+/* ---------------------------------------------------------------------
+   6. HAYDOVCHI KARTOCHKASI
+   --------------------------------------------------------------------- */
+let currentId = null;
+
+function openStore(id) {
+  const s = getStore(id);
+  if (!s) return;
+  currentId = id;
+  setActive(id);
+  map.panTo([s.lat, s.lon], { animate: true });
+
+  const phoneBtn = s.phone
+    ? `<a href="tel:${esc(s.phone.replace(/[^\d+]/g, ""))}" class="btn h-12 bg-slate-800 border border-slate-700 text-sm">📞 Qo'ng'iroq</a>` : "";
+  const adminBtns = adminMode
+    ? `<div class="grid grid-cols-2 gap-2 pt-1">
+         <button data-act="edit" class="btn h-11 bg-slate-800 border border-slate-700 text-sm">✏️ Tahrirlash</button>
+         <button data-act="delete" class="btn h-11 bg-rose-950 border border-rose-800 text-rose-200 text-sm">🗑 O'chirish</button>
+       </div>` : "";
+
+  $("#storePanel").innerHTML = `
+    <div class="relative">
+      ${s.image
+        ? `<img id="storeImg" src="${esc(s.image)}" alt="${esc(s.name)} peshlavhasi" class="w-full aspect-[4/3] object-cover bg-slate-900 cursor-zoom-in" style="border-radius:24px 24px 0 0">`
+        : `<div class="w-full aspect-[4/3] bg-slate-900 flex items-center justify-center text-6xl" style="border-radius:24px 24px 0 0">🏪</div>`}
+      <button data-close="store" class="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-950/80 text-lg backdrop-blur" aria-label="Yopish">✕</button>
+      ${s.image ? `<span class="absolute bottom-2 left-3 text-[11px] bg-slate-950/75 px-2 py-1 rounded-full text-slate-300">🔍 Kattalashtirish uchun bosing</span>` : ""}
+    </div>
+    <div class="p-4 space-y-3">
+      <div>
+        <h2 class="text-2xl font-extrabold text-white leading-tight">${esc(s.name)}</h2>
+        <button data-act="copycoords" class="text-xs text-slate-400 font-mono mt-1">📌 ${fmt(s.lat)}, ${fmt(s.lon)} <span class="text-emerald-400">(nusxalash)</span></button>
+      </div>
+      <div class="rounded-2xl bg-emerald-950/60 border border-emerald-800 p-3">
+        <div class="text-[11px] font-extrabold uppercase tracking-wide text-emerald-400 mb-1">🧭 Mo'ljal</div>
+        <p class="text-[17px] leading-snug text-emerald-50">${esc(s.landmark) || "Mo'ljal kiritilmagan"}</p>
+      </div>
+      <div class="space-y-2">
+        <button data-act="yandex" class="btn w-full h-14 bg-yellow-400 text-slate-900 text-[17px]">🚕 Yandex Navigator'da ochish</button>
+        <button data-act="google" class="btn w-full h-14 bg-sky-500 text-white text-[17px]">🗺 Google Maps'da ochish</button>
+      </div>
+      <div class="grid ${phoneBtn ? "grid-cols-3" : "grid-cols-2"} gap-2">
+        <button data-act="share" class="btn h-12 bg-emerald-600 text-white text-sm">📤 Ulashish</button>
+        <button data-act="copy" class="btn h-12 bg-slate-800 border border-slate-700 text-sm">📋 Nusxalash</button>
+        ${phoneBtn}
+      </div>
+      ${adminBtns}
+    </div>`;
+  showOverlay($("#storeOverlay"), () => { currentId = null; setActive(null); });
+}
+
+/** Yandex Navigator: avval ilova, o'rnatilmagan bo'lsa veb-xarita */
+function openYandex(s) {
+  const web = links.yandexWeb(s);
+  if (!isMobile()) { window.open(web, "_blank", "noopener"); return; }
+  let left = false;
+  const mark = () => { left = true; };
+  const vis = () => { if (document.hidden) left = true; };
+  document.addEventListener("visibilitychange", vis);
+  window.addEventListener("pagehide", mark);
+  window.addEventListener("blur", mark);
+  window.location.href = links.yandexApp(s);
+  setTimeout(() => {
+    document.removeEventListener("visibilitychange", vis);
+    window.removeEventListener("pagehide", mark);
+    window.removeEventListener("blur", mark);
+    if (!left && !document.hidden) window.location.href = web;   // ilova ochilmadi → veb
+  }, 1600);
+}
+
+function shareText(s) {
+  return [
+    `📍 ${s.name}`,
+    s.landmark ? `Mo'ljal: ${s.landmark}` : "",
+    s.phone ? `Tel: ${s.phone}` : "",
+    "",
+    `🚕 Yandex: ${links.yandexWeb(s)}`,
+    `🗺 Google: ${links.google(s)}`,
+  ].filter((x, i) => x || i === 3).join("\n");
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta);
+    ta.select(); let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove(); return ok;
+  }
+}
+
+$("#storePanel").addEventListener("click", async (e) => {
+  if (e.target.id === "storeImg") { $("#lightboxImg").src = e.target.src; showOverlay($("#lightbox")); return; }
+  const b = e.target.closest("[data-act]");
+  const s = getStore(currentId);
+  if (!b || !s) return;
+  switch (b.dataset.act) {
+    case "yandex": openYandex(s); break;
+    case "google": window.open(links.google(s), "_blank", "noopener"); break;
+    case "share":
+      if (navigator.share) {
+        try { await navigator.share({ title: s.name, text: shareText(s) }); }
+        catch (err) { if (err.name !== "AbortError") toast((await copyText(shareText(s))) ? "Nusxalandi — Telegram'ga qo'ying" : "Ulashib bo'lmadi", false); }
+      } else toast((await copyText(shareText(s))) ? "Nusxalandi — Telegram'ga qo'ying" : "Nusxalab bo'lmadi", false);
+      break;
+    case "copy":       toast((await copyText(shareText(s))) ? "Matn va havolalar nusxalandi ✔" : "Nusxalab bo'lmadi", false); break;
+    case "copycoords": toast((await copyText(`${s.lat}, ${s.lon}`)) ? "Koordinata nusxalandi" : "Nusxalab bo'lmadi"); break;
+    case "edit":   await hideOverlay($("#storeOverlay")); openForm(s); break;
+    case "delete": {
+      await hideOverlay($("#storeOverlay"));
+      const r = await dialog("Magazinni o'chirish", `<b>${esc(s.name)}</b> butunlay o'chiriladi. Davom etasizmi?`,
+        [{ label: "Ha, o'chirish", value: true, cls: "bg-rose-600 text-white" }, { label: "Bekor", value: false }]);
+      if (r && (await dbRemove(s.id))) { await dbPull(); toast("O'chirildi"); }
+      break;
+    }
+  }
+});
+
+/* ---------------------------------------------------------------------
+   7. ADMIN REJIMI: FORMA, GPS, XARITADAN BELGILASH, HAVOLA PARSE, RASM
+   --------------------------------------------------------------------- */
+let adminMode = !!prefs.admin;
+
+function applyAdminMode() {
+  $("#adminBar").classList.toggle("hidden", !adminMode);
+  $("#adminToggleText").textContent = adminMode ? "Admin" : "Haydovchi";
+  $("#adminToggle").setAttribute("aria-pressed", String(adminMode));
+  $("#adminToggle").classList.toggle("!bg-emerald-600", adminMode);
+  $("#adminToggle").classList.toggle("!text-white", adminMode);
+  setTimeout(() => map && map.invalidateSize(), 50);
+}
+$("#adminToggle").addEventListener("click", () => { adminMode = !adminMode; prefs.admin = adminMode; savePrefs(); applyAdminMode(); toast(adminMode ? "Admin rejimi yoqildi" : "Haydovchi rejimi"); });
+
+/* ---- Forma holati ---- */
+let formId = null;      // null = yangi
+let formImage = "";     // base64 (siqilgan)
+
+function openForm(s) {
+  formId = s ? s.id : null;
+  $("#formTitle").textContent = s ? "Magazinni tahrirlash" : "Yangi magazin";
+  $("#fName").value = s?.name || "";
+  $("#fLandmark").value = s?.landmark || "";
+  $("#fPhone").value = s?.phone || "";
+  $("#fLat").value = s ? s.lat : "";
+  $("#fLon").value = s ? s.lon : "";
+  $("#fLink").value = "";
+  $("#coordInfo").textContent = "Havola yoki \"lat, lon\" ko'rinishidagi matndan koordinata avtomatik ajratiladi.";
+  setFormImage(s?.image || "");
+  showOverlay($("#formOverlay"));
+  $("#formOverlay .panel").scrollTop = 0;
+}
+$("#btnNew").addEventListener("click", () => openForm(null));
+
+function setFormImage(dataUrl) {
+  formImage = dataUrl;
+  const img = $("#fImgPreview");
+  img.classList.toggle("hidden", !dataUrl);
+  $("#fImgEmpty").classList.toggle("hidden", !!dataUrl);
+  if (dataUrl) img.src = dataUrl;
+  $("#imgInfo").textContent = dataUrl ? `Hajmi: ~${Math.round(dataUrl.length * 0.75 / 1024)} KB (avtomatik siqilgan)` : "";
+}
+
+/* ---- Rasm: tanlash va canvas orqali siqish ---- */
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const ratio = Math.min(1, IMG_MAX_WIDTH / img.naturalWidth);
+      const w = Math.round(img.naturalWidth * ratio), h = Math.round(img.naturalHeight * ratio);
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);   // shaffof PNG uchun oq fon
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", IMG_QUALITY));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Rasmni o'qib bo'lmadi")); };
+    img.src = url;
+  });
+}
+async function onFilePicked(input) {
+  const f = input.files && input.files[0];
+  input.value = "";
+  if (!f) return;
+  try { setFormImage(await compressImage(f)); toast("Rasm siqildi va tayyor ✔"); }
+  catch (e) { toast(e.message, true); }
+}
+$("#btnCamera").addEventListener("click", () => $("#fileCamera").click());
+$("#btnGallery").addEventListener("click", () => $("#fileGallery").click());
+$("#btnImgClear").addEventListener("click", () => setFormImage(""));
+$("#fileCamera").addEventListener("change", (e) => onFilePicked(e.target));
+$("#fileGallery").addEventListener("change", (e) => onFilePicked(e.target));
+
+/* ---- 1-usul: GPS (yuqori aniqlik) ---- */
+$("#btnGps").addEventListener("click", (e) => {
+  const btn = e.currentTarget, old = btn.innerHTML;
+  if (!navigator.geolocation) return toast("Qurilma GPS ni qo'llab-quvvatlamaydi", true);
+  btn.disabled = true; btn.innerHTML = '<span class="spin">⏳</span> Aniqlanmoqda…';
+  navigator.geolocation.getCurrentPosition((p) => {
+    btn.disabled = false; btn.innerHTML = old;
+    setCoords(p.coords.latitude, p.coords.longitude);
+    toast(`GPS olindi (aniqlik ±${Math.round(p.coords.accuracy)} m)`);
+  }, (err) => {
+    btn.disabled = false; btn.innerHTML = old; toast(gpsError(err), true);
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+});
+
+function setCoords(lat, lon) {
+  $("#fLat").value = Number(lat).toFixed(6);
+  $("#fLon").value = Number(lon).toFixed(6);
+}
+
+/* ---- 3-usul: havola / matndan koordinata ajratish ---- */
+function parseCoords(text) {
+  if (!text) return null;
+  let t = String(text).trim();
+  try { t = decodeURIComponent(t); } catch {}
+  if (/goo\.gl|maps\.app\.|yandex\.[a-z]+\/maps\/-\//i.test(t) && !/[?&@]/.test(t.replace(/^https?:\/\/[^/]+\/[^?]*/, "")))
+    return { short: true };
+  const num = "(-?\\d{1,3}(?:\\.\\d+)?)";
+  const isYandex = /yandex/i.test(t);
+  let m, lat, lon;
+
+  if (isYandex) {
+    // Yandex: ll / pt / whatshere[point] — TARTIB: lon,lat
+    m = t.match(new RegExp(`(?:[?&]|^)(?:pt|whatshere\\[point\\]|ll)=${num}[,\\s]+${num}`));
+    if (m) { lon = m[1]; lat = m[2]; }
+    // Yandex marshrut: rtext=~lat,lon (oxirgi nuqta)
+    if (!m) { m = t.match(new RegExp(`rtext=(?:[^~&]*~)?${num},${num}`)); if (m) { lat = m[1]; lon = m[2]; } }
+  } else {
+    m = t.match(new RegExp(`!3d${num}!4d${num}`));                                  // Google: aniq joy
+    if (m) { lat = m[1]; lon = m[2]; }
+    if (!m) { m = t.match(new RegExp(`@${num},${num}`)); if (m) { lat = m[1]; lon = m[2]; } }
+    if (!m) { m = t.match(new RegExp(`(?:[?&](?:q|query|ll|destination|daddr|center))=${num}[,\\s+]+${num}`)); if (m) { lat = m[1]; lon = m[2]; } }
+  }
+  if (!m) {                                                                         // oddiy "lat, lon"
+    m = t.match(/(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)/);
+    if (m) { lat = m[1]; lon = m[2]; }
+  }
+  if (!m) return null;
+  lat = parseFloat(lat); lon = parseFloat(lon);
+  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) [lat, lon] = [lon, lat];          // adashib almashgan bo'lsa
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
+function tryParseLink(showErr) {
+  const r = parseCoords($("#fLink").value);
+  const info = $("#coordInfo");
+  if (!r) { if (showErr) { info.textContent = "❌ Koordinata topilmadi."; info.className = "text-xs text-rose-400 mt-1"; } return; }
+  if (r.short) {
+    info.textContent = "⚠️ Bu qisqa havola. Uni brauzerda oching, manzil satridagi to'liq havolani nusxalab qo'ying.";
+    info.className = "text-xs text-amber-400 mt-1"; return;
+  }
+  setCoords(r.lat, r.lon);
+  info.textContent = `✔ Koordinata olindi: ${fmt(r.lat)}, ${fmt(r.lon)}`;
+  info.className = "text-xs text-emerald-400 mt-1";
+}
+$("#btnParse").addEventListener("click", () => tryParseLink(true));
+$("#fLink").addEventListener("paste", () => setTimeout(() => tryParseLink(false), 0));
+// Lat maydoniga "40.49, 68.78" qo'yilsa ikkalasi avtomatik taqsimlanadi
+$("#fLat").addEventListener("input", (e) => {
+  if (/[,;\s]/.test(e.target.value.trim()) && e.target.value.trim().split(/[,;\s]+/).length >= 2) {
+    const r = parseCoords(e.target.value); if (r && !r.short) setCoords(r.lat, r.lon);
+  }
+});
+
+/* ---- 2-usul: xaritadan belgilash ---- */
+let pmap = null, pmarker = null, pBases = null, pSat = false;
+function ensurePicker() {
+  if (pmap) return;
+  pmap = L.map("pickerMap", { center: DEFAULT_CENTER, zoom: 16 });
+  pBases = makeBaseLayers();
+  pBases["Esri Ko'cha"].addTo(pmap);   // picker'da o'z tugmasi (🛰) bor
+  pmarker = L.marker(DEFAULT_CENTER, { draggable: true, icon: pinIcon("Shu yerda", true) }).addTo(pmap);
+  const upd = (ll) => { $("#pickerCoords").textContent = `${fmt(ll.lat)}, ${fmt(ll.lng)}`; };
+  pmarker.on("drag", (e) => upd(e.latlng));
+  pmarker.on("dragend", () => upd(pmarker.getLatLng()));
+  pmap.on("click", (e) => { pmarker.setLatLng(e.latlng); upd(e.latlng); });
+  new ResizeObserver(() => pmap.invalidateSize()).observe($("#pickerMap"));
+}
+$("#btnPick").addEventListener("click", () => {
+  ensurePicker();
+  const lat = parseFloat($("#fLat").value), lon = parseFloat($("#fLon").value);
+  const start = isFinite(lat) && isFinite(lon) ? [lat, lon] : map.getCenter();
+  showOverlay($("#pickerOverlay"));
+  setTimeout(() => {
+    pmap.invalidateSize();
+    pmap.setView(start, isFinite(lat) ? 17 : Math.max(map.getZoom(), 15));
+    pmarker.setLatLng(start);
+    $("#pickerCoords").textContent = `${fmt(pmarker.getLatLng().lat)}, ${fmt(pmarker.getLatLng().lng)}`;
+  }, 60);
+});
+$("#pickerSat").addEventListener("click", () => {
+  pSat = !pSat;
+  pmap.removeLayer(pBases[pSat ? "Esri Ko'cha" : SAT_NAME]);
+  pBases[pSat ? SAT_NAME : "Esri Ko'cha"].addTo(pmap);
+});
+$("#pickerGps").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!navigator.geolocation) return toast("GPS yo'q", true);
+  b.innerHTML = '<span class="spin">⏳</span>';
+  navigator.geolocation.getCurrentPosition((p) => {
+    b.textContent = "🎯";
+    const ll = [p.coords.latitude, p.coords.longitude];
+    pmap.setView(ll, 18); pmarker.setLatLng(ll);
+    $("#pickerCoords").textContent = `${fmt(ll[0])}, ${fmt(ll[1])}`;
+  }, (err) => { b.textContent = "🎯"; toast(gpsError(err), true); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+});
+$("#pickerOk").addEventListener("click", async () => {
+  const ll = pmarker.getLatLng();
+  setCoords(ll.lat, ll.lng);
+  await hideOverlay($("#pickerOverlay"));
+  toast("Joy belgilandi ✔");
+});
+
+/* ---- Saqlash ---- */
+$("#storeForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#fName").value.trim();
+  const lat = parseFloat($("#fLat").value.replace(",", ".")), lon = parseFloat($("#fLon").value.replace(",", "."));
+  if (!name) { toast("Magazin nomini kiriting", true); $("#fName").focus(); return; }
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { toast("Koordinata noto'g'ri yoki kiritilmagan", true); return; }
+
+  const data = { name, landmark: $("#fLandmark").value.trim(), phone: $("#fPhone").value.trim(), lat, lon, image: formImage };
+  const submitBtn = $("#storeForm button[type=submit]");
+  submitBtn.disabled = true;
+  const ok = await dbSaveStore({ id: formId || uid(), ...data });     // avval server
+  submitBtn.disabled = false;
+  if (!ok) return;
+  await hideOverlay($("#formOverlay"));
+  await dbPull();
+  map.flyTo([lat, lon], Math.max(map.getZoom(), 16), { duration: .6 });
+  toast(formId ? "O'zgarishlar saqlandi ✔" : "Magazin qo'shildi ✔");
+});
+
+/* ---------------------------------------------------------------------
+   8. ZAXIRA NUSXA (EXPORT / IMPORT JSON)
+   --------------------------------------------------------------------- */
+$("#btnBackup").addEventListener("click", async () => {
+  const act = await dialog("💾 Zaxira nusxa",
+    `Jami <b>${stores.length}</b> ta magazin (rasmlari bilan). Zaxira faylini saqlab qo'ying yoki boshqa serverga ko'chirishda «Tiklash» dan foydalaning.`,
+    [{ label: "⬇️ Yuklab olish (Export JSON)", value: "export", cls: "bg-emerald-500 text-emerald-950" },
+     { label: "⬆️ Fayldan tiklash (Import JSON)", value: "import", cls: "bg-sky-600 text-white", sync: () => $("#fileImport").click() },
+     { label: "🔄 Serverdan yangilash", value: "pull" },
+     { label: "Yopish", value: null }]);
+  if (act === "export") exportJson();
+  else if (act === "pull") await dbPull(true);
+});
+
+/* ---------------------------------------------------------------------
+   8b. SESSIYA: ROL (admin / haydovchi) va KIRISH OYNASI
+   - Kirish serverda tekshiriladi: haydovchi kodi yoki admin paroli → JWT token.
+   - Magazinlarni server rolga qarab beradi (haydovchi faqat ruxsat berilganini ko'radi).
+   --------------------------------------------------------------------- */
+let role = null;        // admin | driver | null (kirmagan)
+let gateAdmin = false;  // kirish oynasi admin rejimidami
+
+function setRole(r) {
+  role = r;
+  $("#loginGate").classList.toggle("hidden", !!r);
+  const drv = r === "driver";
+  $("#adminToggle").classList.toggle("hidden", drv || !r);
+  $("#logoutBtn").classList.toggle("hidden", !r);
+  $("#drvName").textContent = drv ? (auth.driver?.name || "Chiqish") : "Chiqish";
+  if (drv || !r) adminMode = false;
+  applyAdminMode();
+  updateCount();
+}
+
+/** Sahifa ochilganda: saqlangan token hali yaroqlimi — server aytadi */
+async function initSession() {
+  if (!auth.token) { showGate(false); setRole(null); return; }
+  if (auth.role === "admin" && prefs.admin === undefined) { adminMode = true; prefs.admin = true; savePrefs(); }
+  if (auth.role) setRole(auth.role);                                  // tezkor ko'rsatish (server keyin tasdiqlaydi)
+  try {
+    const me = await api("/me");
+    auth.role = me.role; auth.driver = me.driver || null; saveAuth();
+    setRole(me.role);
+    await dbPull();
+  } catch (e) {
+    if (e.status === 401) return;                                     // sessionExpired() allaqachon ishladi
+    if (auth.role) { setSync("err"); toast("Internet yo'q — saqlangan ma'lumotlar ko'rsatilmoqda"); }   // oflayn
+    else { showGate(false); setRole(null); toast(e.message, true); }
+  }
+}
+
+function showGate(adminLogin) {
+  gateAdmin = adminLogin;
+  const inp = $("#gateInput");
+  inp.value = ""; inp.type = adminLogin ? "password" : "text";
+  inp.placeholder = adminLogin ? "Admin paroli" : "KOD";
+  inp.classList.toggle("uppercase", !adminLogin);
+  $("#gateSub").textContent = adminLogin ? "Admin parolini kiriting" : "Admin bergan kirish kodini kiriting";
+  $("#gateSwitch").textContent = adminLogin ? "← Haydovchi sifatida kirish" : "Admin sifatida kirish";
+}
+$("#gateSwitch").addEventListener("click", () => showGate(!gateAdmin));
+$("#gateForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const v = $("#gateInput").value.trim(), btn = $("#gateBtn");
+  if (!v) return;
+  btn.disabled = true; btn.textContent = "Tekshirilmoqda…";
+  try {
+    const r = await api("/auth/login", { method: "POST", body: gateAdmin ? { password: v } : { code: v.toUpperCase() } });
+    auth.token = r.token; auth.role = r.role; auth.driver = r.driver || null; saveAuth();
+    stores = []; if (r.role === "admin") { adminMode = true; prefs.admin = true; savePrefs(); } setRole(r.role); await dbPull();
+    toast(r.role === "driver" ? `Xush kelibsiz, ${r.driver.name}!` : "Admin sifatida kirdingiz");
+  } catch (err) { toast(err.message, true); }
+  btn.disabled = false; btn.textContent = "Kirish";
+});
+
+async function logout() {
+  const ok = await dialog("Chiqish", "Akkauntdan chiqasizmi? Telefondagi magazinlar keshi tozalanadi.",
+    [{ label: "Ha, chiqish", value: true, cls: "bg-rose-600 text-white" }, { label: "Bekor", value: false }]);
+  if (!ok) return;
+  clearAuth(); stores = []; saveStores(); refresh();
+  showGate(false); setRole(null);
+}
+$("#logoutBtn").addEventListener("click", logout);
+
+/* ---- 👥 Haydovchilar boshqaruvi (admin) ---- */
+let drivers = [], drvEditId = null;
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // chalkash belgilarsiz (0/O, 1/I)
+function genCode() {
+  const a = new Uint32Array(6); crypto.getRandomValues(a);
+  return [...a].map((n) => CODE_CHARS[n % CODE_CHARS.length]).join("");
+}
+
+$("#btnDrivers").addEventListener("click", async () => {
+  showOverlay($("#drvOverlay"));
+  await drvReload();
+});
+async function drvReload() {
+  $("#drvList").innerHTML = '<div class="text-center text-slate-500 py-6 text-sm">Yuklanmoqda…</div>';
+  try { drivers = await api("/drivers"); }
+  catch (e) { drivers = []; toast("Haydovchilarni olib bo'lmadi: " + e.message, true); }
+  drvRender();
+}
+function drvRender() {
+  const box = $("#drvList");
+  if (!drivers.length) { box.innerHTML = '<div class="text-center text-slate-500 py-6 text-sm">Hozircha haydovchi yo\'q</div>'; return; }
+  box.innerHTML = drivers.map((d) => {
+    const acc = d.all_stores ? "Barcha magazinlar" : `${(d.store_ids || []).length} ta magazin`;
+    return `<button class="card" data-did="${esc(d.id)}">
+      <div class="w-11 h-11 rounded-full ${d.active ? "bg-emerald-700" : "bg-slate-700"} flex items-center justify-center text-xl shrink-0">🚕</div>
+      <div class="flex-1 min-w-0">
+        <div class="font-extrabold text-white truncate">${esc(d.name)} ${d.active ? "" : '<span class="text-[11px] text-rose-300">(bloklangan)</span>'}</div>
+        <div class="text-xs text-slate-400 truncate">${esc([d.car, d.phone].filter(Boolean).join(" · ")) || "—"}</div>
+        <div class="text-xs mt-0.5"><span class="font-mono text-emerald-300 tracking-widest">${esc(d.code)}</span> <span class="text-slate-500">· ${esc(acc)}</span></div>
+      </div><span class="text-emerald-400 text-xl">›</span></button>`;
+  }).join("");
+}
+$("#drvList").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-did]"); if (c) openDrvForm(drivers.find((d) => d.id === c.dataset.did));
+});
+$("#drvNew").addEventListener("click", () => openDrvForm(null));
+
+function drvStoreChecklist(selected) {
+  $("#dStores").innerHTML = stores.length
+    ? stores.map((s) => `<label class="flex items-center gap-2 text-sm py-1"><input type="checkbox" value="${esc(s.id)}" class="w-4 h-4 accent-emerald-500" ${selected.includes(s.id) ? "checked" : ""}> ${esc(s.name)}</label>`).join("")
+    : '<span class="text-xs text-slate-500">Magazinlar yo\'q</span>';
+}
+function openDrvForm(d) {
+  drvEditId = d ? d.id : null;
+  $("#drvFormTitle").textContent = d ? "Haydovchini tahrirlash" : "Yangi haydovchi";
+  $("#dName").value = d?.name || ""; $("#dPhone").value = d?.phone || ""; $("#dCar").value = d?.car || "";
+  $("#dCode").value = d?.code || genCode();
+  $("#dActive").checked = d ? !!d.active : true;
+  const all = d ? !!d.all_stores : true;
+  document.querySelector(`input[name=dAccess][value=${all ? "all" : "sel"}]`).checked = true;
+  drvStoreChecklist(d?.store_ids || []);
+  $("#dStores").classList.toggle("hidden", all);
+  $("#dDelete").classList.toggle("hidden", !d);
+  showOverlay($("#drvFormOverlay"));
+}
+document.querySelectorAll("input[name=dAccess]").forEach((r) => r.addEventListener("change", () =>
+  $("#dStores").classList.toggle("hidden", document.querySelector("input[name=dAccess]:checked").value === "all")));
+$("#dGen").addEventListener("click", () => { $("#dCode").value = genCode(); });
+
+$("#dShare").addEventListener("click", async () => {
+  const code = $("#dCode").value.trim().toUpperCase();
+  if (!code) return;
+  const text = `🍎 Olmachi Lokator\nIlova: ${location.href.split("#")[0]}\nSizning kirish kodingiz: ${code}`;
+  if (navigator.share) { try { await navigator.share({ title: "Olmachi Lokator", text }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  toast((await copyText(text)) ? "Havola va kod nusxalandi ✔" : "Nusxalab bo'lmadi", false);
+});
+
+$("#drvForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#dName").value.trim(), code = $("#dCode").value.trim().toUpperCase();
+  if (!name) return toast("Ismni kiriting", true);
+  if (!/^[A-Z0-9]{6,16}$/.test(code)) return toast("Kod 6–16 ta lotin harf/raqamdan iborat bo'lsin", true);
+  if (drivers.some((d) => d.code === code && d.id !== drvEditId)) return toast("Bu kod band — boshqasini tanlang", true);
+  const all = document.querySelector("input[name=dAccess]:checked").value === "all";
+  const row = { id: drvEditId || uid(), name, phone: $("#dPhone").value.trim(), car: $("#dCar").value.trim(), code,
+    active: $("#dActive").checked, all_stores: all,
+    store_ids: all ? [] : [...document.querySelectorAll("#dStores input:checked")].map((i) => i.value) };
+  try {
+    await api("/drivers", { method: "POST", body: row });
+  } catch (err) { return toast(err.status === 409 ? "Bu kod band" : "Saqlanmadi: " + err.message, true); }
+  await hideOverlay($("#drvFormOverlay"));
+  toast("Haydovchi saqlandi ✔"); drvReload();
+});
+$("#dDelete").addEventListener("click", async () => {
+  const d = drivers.find((x) => x.id === drvEditId); if (!d) return;
+  await hideOverlay($("#drvFormOverlay"));
+  const ok = await dialog("Haydovchini o'chirish", `<b>${esc(d.name)}</b> akkaunti o'chiriladi va u ilovaga kira olmaydi.`,
+    [{ label: "Ha, o'chirish", value: true, cls: "bg-rose-600 text-white" }, { label: "Bekor", value: false }]);
+  if (!ok) return;
+  try { await api(`/drivers/${encodeURIComponent(d.id)}`, { method: "DELETE" }); toast("O'chirildi"); drvReload(); }
+  catch (err) { toast("O'chirilmadi: " + err.message, true); }
+});
+
+function exportJson() {
+  const payload = { app: "olmachi-lokator", version: 2, exportedAt: new Date().toISOString(), stores };
+  const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `olmachi-zaxira-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast("Zaxira fayli yuklab olindi ✔");
+}
+
+$("#fileImport").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  let list;
+  try {
+    const data = JSON.parse(await f.text());
+    list = Array.isArray(data) ? data : data.stores;
+    if (!Array.isArray(list)) throw new Error();
+  } catch { return toast("Fayl noto'g'ri formatda", true); }
+  const valid = list.map(sanitizeStore).filter(Boolean);
+  if (!valid.length) return toast("Faylda yaroqli magazin topilmadi", true);
+
+  const mode = await dialog("Tiklash", `Faylda <b>${valid.length}</b> ta magazin topildi. Qanday tiklaymiz?`,
+    [{ label: "Hozirgilarni almashtirish", value: "replace", cls: "bg-rose-600 text-white" },
+     { label: "Hozirgilarga qo'shish (birlashtirish)", value: "merge", cls: "bg-emerald-500 text-emerald-950" },
+     { label: "Bekor", value: null }]);
+  if (!mode) return;
+  try { await api("/stores/bulk", { method: "POST", body: { mode, stores: valid } }); }
+  catch (err) { return toast("Tiklanmadi: " + err.message, true); }
+  await dbPull(); fitAll();
+  toast(`${valid.length} ta magazin tiklandi ✔`);
+});
+
+/* ---------------------------------------------------------------------
+   9. PWA VA ISHGA TUSHIRISH
+   --------------------------------------------------------------------- */
+/** Ilova ikonkasini canvas'da chizamiz (alohida fayl kerak emas) */
+function drawIcon(size) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const x = c.getContext("2d"), r = size / 2;
+  x.fillStyle = "#059669"; x.fillRect(0, 0, size, size);
+  x.fillStyle = "#ecfdf5"; x.beginPath(); x.arc(r, r * 1.1, r * 0.55, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#dc2626"; x.beginPath(); x.arc(r * 0.82, r * 1.12, r * 0.38, 0, 7); x.arc(r * 1.18, r * 1.12, r * 0.38, 0, 7); x.fill();
+  x.fillStyle = "#16a34a"; x.beginPath(); x.ellipse(r * 1.15, r * 0.52, r * 0.2, r * 0.1, -0.6, 0, 7); x.fill();
+  return c.toDataURL("image/png");
+}
+function setupPWA() {
+  try {
+    const i192 = drawIcon(192), i512 = drawIcon(512);
+    const at = document.createElement("link"); at.rel = "apple-touch-icon"; at.href = i192; document.head.appendChild(at);
+    const manifest = {
+      name: "Olmachi Lokator", short_name: "Olmachi", lang: "uz", display: "standalone",
+      start_url: location.href.split("#")[0], scope: location.href.split("#")[0].replace(/[^/]*$/, ""),
+      background_color: "#020617", theme_color: "#020617",
+      icons: [{ src: i192, sizes: "192x192", type: "image/png" }, { src: i512, sizes: "512x512", type: "image/png", purpose: "any maskable" }],
+    };
+    const ml = document.createElement("link"); ml.rel = "manifest";
+    ml.href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" }));
+    document.head.appendChild(ml);
+  } catch (e) { console.warn("PWA sozlanmadi:", e); }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});   // ilova qobig'ini keshlaydi
+}
+
+async function boot() {
+  try { const c = await (await fetch("/api/config")).json(); MAPBOX_TOKEN = c.mapboxToken || ""; MAPTILER_KEY = c.maptilerKey || ""; } catch {}
+  loadStores();
+  initMap();
+  applyAdminMode();
+  refresh();
+  setupPWA();
+  if (!auth.token) { showGate(false); setRole(null); }   // kirmagan bo'lsa — darhol kirish oynasi
+  initSession();                                          // tokenni serverda tekshirish + magazinlarni olish
+  let lastPull = Date.now();
+  document.addEventListener("visibilitychange", () => {   // ilovaga qaytganda (15 soniyadan keyin) yangilash
+    if (!document.hidden && role && Date.now() - lastPull > 15000) { lastPull = Date.now(); dbPull(); }
+  });
+  requestAnimationFrame(() => map.invalidateSize());
+}
+if (typeof L === "undefined") {
+  document.body.innerHTML = '<div style="padding:24px;color:#fecaca;font-family:sans-serif">Xarita kutubxonasi (Leaflet) yuklanmadi. Internetni tekshirib, sahifani yangilang.</div>';
+} else boot();
+</script>
+</body>
+</html>
